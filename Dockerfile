@@ -22,8 +22,6 @@ ENV PATH $JAVA_HOME/bin:$PATH
 RUN apt-get update \
     && apt-get install -y \
        openjdk-17-jdk \
-       postgresql \
-       postgresql-contrib \
        vim \
        less \
        coreutils \
@@ -33,11 +31,6 @@ RUN apt-get update \
 # Verify Java installation (prints version during image build)
 RUN java -version
 
-# Create directories and set ownership for Postgres runtime files
-# - /var/run/postgresql is used by the Postgres service for sockets and runtime files
-RUN mkdir -p /var/run/postgresql \
-    && chown -R postgres:postgres /var/run/postgresql \
-    && chown -R postgres:postgres /var/lib/postgresql
 
 # Copy the application JAR into the image
 # We expect the Maven build to produce the jar at target/... before building the image
@@ -52,21 +45,6 @@ WORKDIR /app/Services
 # - Creates the database if missing and grants privileges
 # - Starts the Spring Boot application with logging file configured
 RUN echo '#!/bin/bash\n\
-/etc/init.d/postgresql start\n\
-sleep 5\n\
-# Set/alter the postgres user's password to "root" (idempotent)\n\
-su - postgres -c "psql -c \"ALTER USER postgres WITH PASSWORD '\''root'\'';\""\n\
-# Ensure postgres has privilege to create DBs and roles\n\
-su - postgres -c "psql -c \"ALTER USER postgres CREATEDB CREATEROLE;\""\n\
-# Create the application database only if it does not exist\n\
-su - postgres -c "psql -tc \"SELECT 1 FROM pg_database WHERE datname = '\''container_db'\'' LIMIT 1;\" | grep -q 1 || psql -c \"CREATE DATABASE container_db OWNER postgres;\""\n\
-# Grant full privileges to the postgres user on the application DB\n\
-su - postgres -c "psql -d container_db -c \"GRANT ALL PRIVILEGES ON SCHEMA public TO postgres;\""\n\
-su - postgres -c "psql -d container_db -c \"GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO postgres;\""\n\
-su - postgres -c "psql -d container_db -c \"GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO postgres;\""\n\
-# Ensure future objects created in the schema inherit the privileges\n\
-su - postgres -c "psql -d container_db -c \"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO postgres;\""\n\
-su - postgres -c "psql -d container_db -c \"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO postgres;\""\n\
 # Start the Spring Boot application and pass the log file path as a JVM system property\n\
 exec java -Dlogging.file.name=/app/Services/logs/container-deep-drive.log -jar container-deep-drive-0.0.1-SNAPSHOT.jar\n\
 ' > /app/Services/start.sh && chmod +x /app/Services/start.sh
